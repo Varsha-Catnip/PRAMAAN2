@@ -1,0 +1,33 @@
+# ---- PRAMAAN requirements (install everything in ONE command: pip install -r requirements.txt)
+# Web app (Finance review page, dashboard, login)
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+sqlalchemy
+itsdangerous
+bcrypt
+python-dotenv
+requests
+
+# Data and documents
+pandas
+openpyxl
+pillow
+img2pdf
+reportlab
+
+# AI and agents: Bedrock, LangChain, LangGraph, CrewAI
+boto3
+langchain
+langchain-aws==1.7.0      # newest version that accepts the boto3 that crewai[bedrock] needs
+langgraph
+langgraph-checkpoint-sqlite
+crewai[bedrock]==1.15.47  # the version already proven with Bedrock on your laptop
+
+# RPA
+robotframework
+robotframework-seleniumlibrary
+
+# Tests
+pytest

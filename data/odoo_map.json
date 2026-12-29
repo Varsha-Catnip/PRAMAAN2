@@ -1,0 +1,141 @@
+{
+  "customers": {
+    "C01": 6,
+    "C02": 7,
+    "C03": 8,
+    "C04": 9,
+    "C05": 10,
+    "C06": 11,
+    "C07": 12,
+    "C08": 13,
+    "C09": 14,
+    "C10": 15
+  },
+  "invoices": {
+    "INV/2026/00001": {
+      "move_id": 1,
+      "partner_id": 14,
+      "attachment_id": 522
+    },
+    "INV/2026/00002": {
+      "move_id": 2,
+      "partner_id": 13,
+      "attachment_id": 523
+    },
+    "INV/2026/00003": {
+      "move_id": 3,
+      "partner_id": 9,
+      "attachment_id": 534
+    },
+    "INV/2026/00004": {
+      "move_id": 4,
+      "partner_id": 14,
+      "attachment_id": 535
+    },
+    "INV/2026/00005": {
+      "move_id": 5,
+      "partner_id": 9,
+      "attachment_id": 536
+    },
+    "INV/2026/00006": {
+      "move_id": 6,
+      "partner_id": 12,
+      "attachment_id": 537
+    },
+    "INV/2026/00007": {
+      "move_id": 7,
+      "partner_id": 9,
+      "attachment_id": 538
+    },
+    "INV/2026/00008": {
+      "move_id": 8,
+      "partner_id": 8,
+      "attachment_id": 539
+    },
+    "INV/2026/00009": {
+      "move_id": 9,
+      "partner_id": 11,
+      "attachment_id": 540
+    },
+    "INV/2026/00010": {
+      "move_id": 10,
+      "partner_id": 6,
+      "attachment_id": 541
+    },
+    "INV/2026/00011": {
+      "move_id": 11,
+      "partner_id": 6,
+      "attachment_id": 542
+    },
+    "INV/2026/00012": {
+      "move_id": 12,
+      "partner_id": 10,
+      "attachment_id": 543
+    },
+    "INV/2026/00013": {
+      "move_id": 13,
+      "partner_id": 12,
+      "attachment_id": 544
+    },
+    "INV/2026/00014": {
+      "move_id": 14,
+      "partner_id": 11,
+      "attachment_id": 545
+    },
+    "INV/2026/00015": {
+      "move_id": 15,
+      "partner_id": 10,
+      "attachment_id": 546
+    },
+    "INV/2026/00016": {
+      "move_id": 16,
+      "partner_id": 13,
+      "attachment_id": 547
+    },
+    "INV/2026/00017": {
+      "move_id": 17,
+      "partner_id": 7,
+      "attachment_id": 548
+    },
+    "INV/2026/00018": {
+      "move_id": 18,
+      "partner_id": 8,
+      "attachment_id": 549
+    },
+    "INV/2026/00019": {
+      "move_id": 19,
+      "partner_id": 15,
+      "attachment_id": 550
+    },
+    "INV/2026/00020": {
+      "move_id": 20,
+      "partner_id": 14,
+      "attachment_id": 551
+    },
+    "INV/2026/00021": {
+      "move_id": 21,
+      "partner_id": 10,
+      "attachment_id": 552
+    },
+    "INV/2026/00022": {
+      "move_id": 22,
+      "partner_id": 9,
+      "attachment_id": 553
+    },
+    "INV/2026/00023": {
+      "move_id": 23,
+      "partner_id": 13,
+      "attachment_id": 554
+    },
+    "INV/2026/00024": {
+      "move_id": 24,
+      "partner_id": 11,
+      "attachment_id": 555
+    },
+    "INV/2026/00025": {
+      "move_id": 25,
+      "partner_id": 13,
+      "attachment_id": 556
+    }
+  }
+}
