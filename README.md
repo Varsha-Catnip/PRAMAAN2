@@ -15,7 +15,7 @@ with a web app where the Finance team reviews and approves.
 4. Check:  python -c "import fastapi, crewai, langgraph, langchain_aws; print('all libraries OK')"
 
 ## Where things are
-- docs/PROJECT_BRIEF.md  : everything we decided (paste it into a new chat if you ever need to continue)
+- docs/PROJECT_BRIEF.md  : everything we decided
 - docs/PROGRESS.md       : the checklist, tick items as we finish them
 - app/     web app (Finance Review page, Dashboard, login)
 - engine/  validation engine and the LangGraph workflow
