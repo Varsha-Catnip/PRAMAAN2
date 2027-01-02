@@ -1,7 +1,7 @@
 """
 PRAMAAN database layer (SQLAlchemy). SQLite now, PostgreSQL later: change only PRAMAAN_DB_URL in .env.
 
-    PRAMAAN_DB_URL=sqlite:///data/pramaan.db            (default)
+    PRAMAAN_DB_URL=postgresql+psycopg://user:password@localhost:5433/pramaan
     PRAMAAN_DB_URL=postgresql+psycopg://user:pass@host/pramaan
 
 Tables
@@ -140,6 +140,13 @@ def _audit_triggers():
         event.listen(AuditEvent.__table__, "after_create", ddl.execute_if(dialect="sqlite"))
 
 
+    fn = DDL("CREATE OR REPLACE FUNCTION pramaan_audit_ro() RETURNS trigger LANGUAGE plpgsql AS $$ "
+             "BEGIN RAISE EXCEPTION 'the audit log is append-only'; END $$")
+    tr = DDL("CREATE TRIGGER audit_log_read_only BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION pramaan_audit_ro()")
+    for ddl in (fn, tr):
+        event.listen(AuditEvent.__table__, "after_create", ddl.execute_if(dialect="postgresql"))
+
+
 _audit_triggers()
 
 
@@ -156,7 +163,9 @@ def _add_missing_columns(eng):
 
 
 def get_sessionmaker(url=None):
-    url = url or os.getenv("PRAMAAN_DB_URL") or f"sqlite:///{os.path.join(ROOT, 'data', 'pramaan.db')}"
+    url = url or os.getenv("PRAMAAN_DB_URL")
+    if not url:
+        raise RuntimeError("Set PRAMAAN_DB_URL in .env, for example postgresql+psycopg://pramaan:PASSWORD@localhost:5433/pramaan")
     if url not in _engines:
         if url.startswith("sqlite:///"):
             os.makedirs(os.path.dirname(os.path.abspath(url[len("sqlite:///"):])), exist_ok=True)

@@ -7,7 +7,7 @@ Documentation     PRAMAAN RPA robot (Phase 8). Picks bank statements from data/i
 ...               Without Chrome (skips the browser test):   robot --outputdir robot\results --exclude browser robot\pramaan_rpa.robot
 ...               Watch the browser:                          robot --outputdir robot\results --variable HEADLESS:False robot\pramaan_rpa.robot
 Library           SeleniumLibrary    timeout=30s
-Library           ${CURDIR}${/}PramaanRpa.py
+Library           ${CURDIR}${/}..${/}src${/}PramaanRpa.py
 Suite Setup       Prepare Evidence Folder
 Suite Teardown    Finish Robot Run
 
@@ -24,9 +24,12 @@ Process Every Statement In The Inbox
     Fetch Statements From Email
     ${files}=    List Inbox Statements
     ${count}=    Get Length    ${files}
-    Skip If    ${count} == 0    The inbox is empty. Nothing to do.
-    FOR    ${file}    IN    @{files}
-        Process One Statement    ${file}
+    IF    ${count} == 0
+        Log    No bank statement received today    console=True
+    ELSE
+        FOR    ${file}    IN    @{files}
+            Process One Statement    ${file}
+        END
     END
 
 Finance Review Page Shows The Latest Run

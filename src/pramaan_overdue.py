@@ -154,29 +154,29 @@ def draft_followup(g, today=None, company="Catnip Infotech Private Limited"):
     """The follow-up email for one customer group: subject, body (plain text) and tone."""
     n, total, tone = g["count"], g["amount"], tone_for(g["oldest"])
     what = "invoice" if n == 1 else f"{n} invoices"
-    subject = {"friendly": f"Payment reminder: {what} due, INR {inr_text(total)}",
-               "firm": f"Second reminder: {what} overdue, INR {inr_text(total)}",
-               "urgent": f"Urgent: {what} overdue for {g['oldest']} days, INR {inr_text(total)}"}[tone]
-    opening = {"friendly": "This is a friendly reminder that the following invoice(s) have passed their due date. If you have already paid, please ignore this note and accept our thanks.",
-               "firm": "Our records show the following invoice(s) are still unpaid and are now well past their due date. Please arrange payment this week.",
-               "urgent": "The following invoice(s) have been unpaid for a long time. Please arrange payment immediately, or tell us the date by which you will pay."}[tone]
+    subject = f"Outstanding {'invoice' if n == 1 else 'invoices'}: INR {inr_text(total)} due | {company}"
+    ask = {"friendly": "We request you to arrange the payment at your earliest convenience.",
+           "firm": "We request you to arrange the payment within seven days.",
+           "urgent": "As the amount has been outstanding for a considerable period, we request you to arrange the payment immediately or confirm the expected payment date."}[tone]
+    opening = (f"This is with reference to the {'invoice' if n == 1 else 'invoices'} listed below, which {'is' if n == 1 else 'are'} outstanding beyond the due date as per our records. "
+               f"{ask} A copy of {'the invoice' if n == 1 else 'each invoice'} is attached for your reference.")
     w = max(len(i["number"]) for i in g["invoices"])
     lines = [f"{'Invoice'.ljust(w)}  {'Due date':<12}  {'Aging':>9}  {'Balance (INR)':>15}"]
     for i in g["invoices"]:
         lines.append(f"{i['number'].ljust(w)}  {i['due'].strftime('%d %b %Y') if i['due'] else '-':<12}  {i['days']:>9}  {inr_text(i['balance']):>15}")
     lines.append(f"{'Total'.ljust(w)}  {'':<12}  {'':>9}  {inr_text(total):>15}")
-    para1 = "When you pay, please quote the invoice number as the payment reference and send us the UTR, so that we can match your payment quickly."
-    para2 = "If any amount looks wrong, reply to this email and we will check it with you."
-    body = f"Dear {g['name']},\n\n{opening}\n\n" + "\n".join(lines) + f"\n\n{para1}\n{para2}\n\nThank you,\nAccounts Team\n{company}\n"
+    para1 = "Kindly quote the invoice number as the payment reference and share the UTR once the payment is made. If it has already been made, please share the payment details."
+    para2 = "For any clarification regarding the above, please reply to this email."
+    body = f"Dear {g['name']},\n\n{opening}\n\n" + "\n".join(lines) + f"\n\n{para1}\n{para2}\n\nYours sincerely,\nAccounts Receivable Team\n{company}\n"
     e = _html.escape
     th = "padding:6px 12px;border:1px solid #cccccc;background:#f2f2f2;text-align:%s"
     td = "padding:6px 12px;border:1px solid #cccccc;text-align:%s"
     rows = "".join(f"<tr><td style=\"{td % 'left'}\">{e(i['number'])}</td><td style=\"{td % 'left'}\">{e(i['due'].strftime('%d %b %Y') if i['due'] else '-')}</td>"
                    f"<td style=\"{td % 'right'}\">{i['days']}</td><td style=\"{td % 'right'}\">{inr_text(i['balance'])}</td></tr>" for i in g["invoices"])
     html = (f"<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222222\"><p>Dear {e(g['name'])},</p><p>{e(opening)}</p>"
-            f"<table style=\"border-collapse:collapse\"><tr><th style=\"{th % 'left'}\">Invoice</th><th style=\"{th % 'left'}\">Due date</th><th style=\"{th % 'right'}\">Aging (days)</th>"
+            f"<table style=\"border-collapse:collapse\"><tr><th style=\"{th % 'left'}\">Invoice</th><th style=\"{th % 'left'}\">Due date</th><th style=\"{th % 'right'}\">Days overdue</th>"
             f"<th style=\"{th % 'right'}\">Balance (INR)</th></tr>{rows}<tr><td colspan=\"3\" style=\"{td % 'right'}\"><b>Total</b></td><td style=\"{td % 'right'}\"><b>{inr_text(total)}</b></td></tr></table>"
-            f"<p>{e(para1)}<br>{e(para2)}</p><p>Thank you,<br>Accounts Team<br>{e(company)}</p></div>")
+            f"<p>{e(para1)}<br>{e(para2)}</p><p>Yours sincerely,<br>Accounts Receivable Team<br>{e(company)}</p></div>")
     return dict(subject=subject, body=body, html=html, tone=tone)
 
 

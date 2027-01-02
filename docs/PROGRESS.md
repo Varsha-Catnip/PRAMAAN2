@@ -37,7 +37,7 @@ Tick a box when it is finished AND checked. Add one line to the log at the botto
 - [x] Separate dashboard page with the numbers and charts (confirmed by the developer, 2026-12-23)
 
 ## Phase 8: Robot Framework
-- [ ] Robot picks up the statement, runs the workflow, checks Odoo, saves evidence
+- [x] Robot picks up the statement, runs the workflow, checks Odoo, saves evidence
 
 ## Phase 10: Two logins and the Audit Log (added by the developer's senior's request)
 - [ ] Login page with two options (Finance Review, Product Development), role checks on every page and action, Audit Log page (search, category, result and date filters, paging, CSV download), append-only audit table: written 2026-12-27, src/pramaan_audit.py, src/phase10_test_audit.py; waiting for the developer's run
@@ -49,6 +49,16 @@ Tick a box when it is finished AND checked. Add one line to the log at the botto
 - [ ] User manual
 - [ ] Test cases (from the answer key and the phase test files)
 - [ ] Final demo (script and run order)
+
+## Phase 11: Senior's review changes
+- [x] Support Team role (audit log and activity only), new headings, aging colours, dashboard redesign
+- [x] PostgreSQL instead of SQLite; statement by email; robot every 5 minutes (a real statement mail was processed)
+- [x] Financial-year invoice numbers (INV/26-27/0001) recognised
+- [x] Statement dropdown, formal mails with invoice PDF, green invoice design
+- [ ] Check with real mail: rejection mail and Move to Needs approval
+- [x] Folder cleanup: one manage.py, unused scripts removed
+- [x] Current test cases: tests/run_tests.py, 29 cases, writes an evidence sheet
+- [ ] Refresh PDD, SDD and user manual
 
 ## Log
 | Date | What was done |
@@ -78,3 +88,7 @@ Tick a box when it is finished AND checked. Add one line to the log at the botto
 | 2026-12-26 | TDD written as a Claude Doc from the real code: architecture, components, data model, workflow, 7 checks and reason codes, AI roles and guardrails, approval and posting, overdue and follow-up, dashboard, robot, web app, security, error handling, scalability, configuration, testing (302 automated checks in 8 suites), operations, limitations |
 | 2026-12-26 | Phase 8 resumed. Cause of the dry-run failure found and reproduced: robot/PramaanRpa.py was not in the robot folder when the check ran (the test had found another copy), so Robot could not load its keywords. phase8_test_robot.py now stops with a plain message if the file is missing or a second copy exists. Waiting for the developer to rerun the test and do the first real robot run |
 | 2026-12-27 | Phase 10 added. Login has two options. Product Development (role admin) opens the Audit Log and sees Payment review, Overdue and Dashboard read-only; Finance Review (role finance) approves, posts and sends emails. Every login (OK and failed, with the team chosen), logout, lockout, approval, rejection, posting, follow-up email, report download, audit export, run start and finish, user creation or password reset, and every refused attempt is written to the audit_log table, which the database refuses to update or delete. All suites passed in the assistant's sandbox with test doubles; waiting for the developer's run. TDD and PDD still to be updated with this |
+| 2026-12-29 | Senior's changes: overdue and dashboard screens, Support Team, email statement fetch |
+| 2026-12-31 | PostgreSQL, 5-minute schedule, subject and sender filter, sample data; robot processed a mailed statement |
+| 2027-01-01 | Invoice number fix, Activity page, statement picker, rejection mails, re-open, invoice design, Activity filter fix |
+| 2027-01-02 | Folder cleanup: helper scripts merged into manage.py; tested with a stand-in Odoo |

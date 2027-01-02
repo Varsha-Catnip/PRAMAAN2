@@ -9,7 +9,7 @@ PRAMAAN Finance web app (FastAPI).
   /invoice/<no>/pdf    the invoice PDF (read from Odoo), for the in-page viewer
 
 Bank statements are not uploaded here: they arrive through the bank-statement folder (the Robot, Phase 8) or
-`python src/phase4_run_workflow.py start <file>`.
+the daily robot run.
 
 Settings (.env):  PRAMAAN_POST_MODE=dry|live (default dry; printed in the terminal, not shown on the page)
                   PRAMAAN_USE_AI=on|off   PRAMAAN_AGENTS=on|off   PRAMAAN_SECRET_KEY (created in data/secret.key when missing)
@@ -33,15 +33,16 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from jinja2 import DictLoader, Environment, select_autoescape
 from markupsafe import Markup
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.templating import Jinja2Templates
 
 from pramaan_audit import CATEGORIES, TEAMS, csv_bytes, log as audit_log, query as audit_query
 from pramaan_audit import users as audit_users
-from pramaan_db import Followup, Run, Txn, get_sessionmaker, login_info, run_counts
+from pramaan_db import UtrRegisterRow, apply_decisions, Followup, Run, Txn, get_sessionmaker, login_info, run_counts
 from pramaan_mail import MailSettings, send_mail
 from pramaan_dashboard import build_dashboard, fetch_all_invoices
+from pramaan_engine import find_invoice_numbers
 from pramaan_overdue import email_problem, matched_payments, build_report, fetch_open_invoices, inr_text, report_workbook
 from pramaan_engine import ACTIONS, REF_RE, find_invoice_numbers
 from pramaan_llm import ROOT
@@ -247,7 +248,7 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
 
     get_invoices = invoice_provider or default_invoices
     get_all_invoices = all_invoices_provider or default_all_invoices
-    send = mail_sender or (lambda to, subject, body, html=None: send_mail(to, subject, body, html))
+    send = mail_sender or (lambda to, subject, body, html=None, attachments=None: send_mail(to, subject, body, html, attachments=attachments))
     today_of = today_provider or date.today
     mail_cfg = mail_settings or MailSettings  # read on every request, so a change in .env needs only a restart
 
@@ -392,13 +393,27 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
         audit(request, "Security", "access.denied", f"Support team tried to {what}", ok=False)
         return RedirectResponse("/audit", status_code=303)
 
+    def pdf_files(numbers):
+        """(attachments, numbers whose PDF is missing in Odoo)."""
+        files, missing = [], []
+        for number in numbers:
+            try:
+                data = get_pdf(number)
+            except Exception:
+                data = None
+            if data:
+                files.append((number.replace("/", "_") + ".pdf", data))
+            else:
+                missing.append(number)
+        return files, missing
+
     # ---------------------------------------------------------------- invoice PDF
     @app.get("/invoice/{ref}/pdf")
     def invoice_pdf(request: Request, ref: str):
         page_user(request)
         if (deny := support_block(request, "open an invoice PDF")):
             return deny
-        m = re.fullmatch(r"INV-(\d{4})-(\d{3,8})", ref)
+        m = re.fullmatch(r"INV-(\d{2}-\d{2}|\d{4})-(\d{3,8})", ref)
         if not m:
             raise HTTPException(404, "Not found")
         number = f"INV/{m.group(1)}/{m.group(2)}"
@@ -580,7 +595,10 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
                     audit(request, "Follow-up", "followup.send", f"{g['name']}: refused, one was handled less than two minutes ago", ok=False)
                     return JSONResponse({"error": "A follow-up for this customer was just handled. Wait two minutes before sending another."}, 409)
             d = g["draft"]
-            res = send(g["email"] or "(no email in Odoo)", d["subject"], d["body"], d["html"])
+            files, missing = pdf_files([i["number"] for i in g["invoices"]])
+            if missing:
+                return JSONResponse({"error": "Mail not sent. No PDF is attached in Odoo for " + ", ".join(missing)}, 422)
+            res = send(g["email"] or "(no email in Odoo)", d["subject"], d["body"], d["html"], **({"attachments": files} if mail_sender is None else {}))
             with sf() as s:
                 s.add(Followup(customer_key=key, customer=g["name"], email=g["email"], sent_to=res.get("sent_to", ""), invoices=", ".join(i["number"] for i in g["invoices"]),
                                amount=g["amount"], oldest_days=g["oldest"], subject=d["subject"], body=d["body"], status=res["status"], detail=res.get("detail", ""), sent_by=user))
@@ -599,11 +617,15 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
         name = t.inv_customer or (hit["customer"] if hit else payer_text(t.description))
         problem = CUSTOMER_PROBLEMS.get(t.reason, "We could not match this payment to an open invoice.")
         day = t.txn_date.strftime("%d %b %Y") if t.txn_date else "-"
-        subject = f"Action needed: payment of INR {inr_text(t.credit)} dated {day}"
-        body = (f"Dear {name},\n\nWe received your payment of INR {inr_text(t.credit)} on {day} (bank reference {t.utr or 'not given'}).\n\n"
-                f"Problem: {problem}\n\nPlease check and send us the correct details at the earliest, with the invoice number and UTR.\n\n"
-                f"Thank you,\nAccounts Team\nCatnip Infotech Private Limited\n")
-        return dict(name=name, email=hit["email"] if hit else "", subject=subject, body=body)
+        mine = [i["number"] for i in invoices if hit and i["customer"] == hit["customer"]]
+        related = [t.invoice] if t.invoice in mine else mine
+        enclosed = ("\n\nAttached for your reference: " + ", ".join(related) + ".") if related else ""
+        subject = f"Payment of INR {inr_text(t.credit)} dated {day}: clarification required | Catnip Infotech Private Limited"
+        body = (f"Dear {name},\n\nWe acknowledge receipt of your payment of INR {inr_text(t.credit)} on {day} (bank reference {t.utr or 'not available'}).\n\n"
+                f"We are unable to apply this payment to your account for the following reason: {problem}\n\n"
+                f"We request you to share the invoice number(s) and payment advice at your earliest convenience, so that the payment can be applied correctly.{enclosed}\n\n"
+                f"Yours sincerely,\nAccounts Receivable Team\nCatnip Infotech Private Limited\n")
+        return dict(name=name, email=hit["email"] if hit else "", subject=subject, body=body, invoices=related)
 
     @app.post("/api/unmatched/send")
     async def unmatched_send(request: Request):
@@ -637,17 +659,131 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
                 prev = s.execute(select(Followup).where(Followup.customer_key == key, Followup.status.in_(("SENT", "DRY"))).order_by(Followup.id.desc()).limit(1)).scalar_one_or_none()
             if prev and (datetime.now() - prev.created_at).total_seconds() < 120:
                 return JSONResponse({"error": "This mail was just handled. Wait two minutes."}, 409)
-            res = send(m["email"], m["subject"], m["body"], None)
+            files, missing = pdf_files(m["invoices"])
+            if missing:
+                return JSONResponse({"error": "Mail not sent. No PDF is attached in Odoo for " + ", ".join(missing)}, 422)
+            res = send(m["email"], m["subject"], m["body"], None, **({"attachments": files} if mail_sender is None else {}))
             with sf() as s:
-                s.add(Followup(customer_key=key, customer=m["name"], email=m["email"], sent_to=res.get("sent_to", ""), invoices=t.invoice or "",
+                s.add(Followup(customer_key=key, customer=m["name"], email=m["email"], sent_to=res.get("sent_to", ""), invoices=", ".join(m["invoices"]),
                                amount=t.credit, oldest_days=0, subject=m["subject"], body=m["body"], status=res["status"], detail=res.get("detail", ""), sent_by=user))
                 s.commit()
         audit(request, "Follow-up", "unmatched.send", f"{m['name']}: {res['status']}, INR {inr_text(t.credit)}", ok=res["status"] != "FAILED")
         if res["status"] == "FAILED":
             return JSONResponse({"error": res.get("detail", "Mail failed.")}, 502)
-        return {"ok": True, "message": "Mail sent." if res["status"] == "SENT" else "Dry run: checked but not sent."}
+        return {"ok": True, "message": f"Mail sent with {len(files)} invoice PDF(s)." if res["status"] == "SENT" else "Dry run: checked but not sent."}
 
-    # ---------------------------------------------------------------- audit log (Support team only)
+    # ---------------------------------------------------------------- rejection mails and re-opening
+    def rejection_mails(request, user, ids, reason):
+        try:
+            invoices = get_invoices()
+        except Exception:
+            invoices = []
+        done = failed = 0
+        with sf() as s:
+            rows = s.execute(select(Txn).where(Txn.id.in_(ids), Txn.decision == "REJECTED")).scalars().all()
+        for t in rows:
+            hit = next((i for i in invoices if i["number"] == t.invoice), None) or next((i for i in invoices if i["customer"] == t.inv_customer), None)
+            name, to = t.inv_customer or (hit["customer"] if hit else "Customer"), hit["email"] if hit else ""
+            day = t.txn_date.strftime("%d %b %Y") if t.txn_date else "-"
+            subject = f"Payment of INR {inr_text(t.credit)} dated {day} could not be accepted | Catnip Infotech Private Limited"
+            body = (f"Dear {name},\n\nWe are unable to accept your payment of INR {inr_text(t.credit)} dated {day} (bank reference {t.utr or 'not available'})"
+                    f"{' against invoice ' + t.invoice if t.invoice else ''} for the following reason:\n\n{reason}\n\n"
+                    f"We request you to review this and clear it at the earliest by sharing the correct payment details."
+                    f"{' A copy of the invoice is attached for your reference.' if t.invoice else ''}\n\n"
+                    f"Yours sincerely,\nAccounts Receivable Team\nCatnip Infotech Private Limited\n")
+            files, missing = pdf_files([t.invoice] if t.invoice else [])
+            if not to or missing or (email_problem(to) and mail_rules()["strict"]):
+                res = dict(status="FAILED", detail="No usable email address or invoice PDF.")
+            else:
+                res = send(to, subject, body, None, **({"attachments": files} if mail_sender is None else {}))
+            done, failed = done + (res["status"] != "FAILED"), failed + (res["status"] == "FAILED")
+            with sf() as s:
+                s.add(Followup(customer_key=f"r{t.id}", customer=name, email=to, sent_to=res.get("sent_to", ""), invoices=t.invoice or "", amount=t.credit,
+                               oldest_days=0, subject=subject, body=body, status=res["status"], detail=res.get("detail", ""), sent_by=user))
+                s.commit()
+            audit(request, "Follow-up", "rejection.send", f"{name}, {t.invoice or 'no invoice'}: {res['status']}; reason: {reason}", ok=res["status"] != "FAILED")
+        dry = " (dry run, not sent)" if mail_rules().get("mode") == "dry" else ""
+        return f". Rejection mail: {done} handled{dry}, {failed} failed."
+
+    @app.post("/api/reopen")
+    async def reopen(request: Request):
+        user = api_user(request)
+        denied = need_finance(request, "move a payment back to approval")
+        if denied:
+            return denied
+        if not csrf_ok(request, request.headers.get("X-CSRF-Token", "")):
+            return JSONResponse({"error": "Security check failed. Reload the page."}, 403)
+        body = await request.json()
+        return await run_in_threadpool(do_reopen, request, user, body)
+
+    def do_reopen(request, user, body):
+        no = lambda msg: JSONResponse({"error": msg}, 409)
+        note = " ".join(str(body.get("note") or "").split())[:400]
+        if not note:
+            return no("Enter the clarification received.")
+        with sf() as s:
+            t = s.get(Txn, int(body.get("id") or 0))
+            if not t or t.cls == "SKIPPED_DEBIT" or t.decision == "PENDING":
+                return no("This payment cannot be moved.")
+            if t.posted:
+                return no("This payment is already recorded in Odoo. Reverse it in Odoo first.")
+            utr = (t.utr or "").strip().upper()
+            if not utr or t.reason == "UTR_INVALID":
+                return no("The bank reference is missing or invalid. Ask for a corrected statement.")
+            if s.execute(select(Txn.id).where(func.upper(Txn.utr) == utr, Txn.id != t.id, Txn.decision.in_(("PENDING", "APPROVED")))).first():
+                return no("This bank reference is already used by another payment.")
+            if t.cls == "UNMATCHED":
+                found = find_invoice_numbers(str(body.get("invoice") or ""))
+                try:
+                    inv = next((i for i in get_invoices() if found and i["number"] == found[0]), None)
+                except Exception:
+                    return no("Odoo could not be reached.")
+                if not inv:
+                    return no("That invoice is not an open invoice in Odoo.")
+                held = s.execute(select(func.coalesce(func.sum(Txn.credit), 0.0)).where(Txn.invoice == inv["number"], Txn.id != t.id, Txn.posted == False,  # noqa: E712
+                                                                                         Txn.decision.in_(("PENDING", "APPROVED")))).scalar()
+                due = round(inv["balance"] - float(held), 2)
+                if float(t.credit) > due + 0.005:
+                    return no(f"The amount is more than the balance still open on {inv['number']} (INR {inr_text(max(due, 0))}).")
+                t.invoice, t.inv_customer, t.inv_total = inv["number"], inv["customer"], inv["total"]
+                t.balance_before, t.balance_after = due, round(due - float(t.credit), 2)
+                t.cls = "FULLY_PAID" if abs(due - float(t.credit)) <= 0.005 else "PARTIALLY_PAID"
+                t.reason, t.failed_checks, t.checks_json = "", "", "[]"
+            t.decision, t.decided_by, t.decided_at, t.post_ref = "PENDING", "", None, ""
+            t.explanation = f"Moved to approval by {user} after clarification: {note}"
+            s.execute(delete(UtrRegisterRow).where(UtrRegisterRow.utr == utr))
+            s.add(UtrRegisterRow(utr=utr, run_id=t.run_id, status="PROPOSED"))
+            r = s.get(Run, t.run_id)
+            r.status, r.finished_at = "WAITING_APPROVAL", None
+            what = f"run {t.run_id}, {t.invoice}, UTR {utr}, INR {inr_text(t.credit)}; {note}"
+            run_id = t.run_id
+            s.commit()
+        audit(request, "Approval", "reopen", what)
+        return {"ok": True, "message": "Moved to Needs approval.", "run": run_id}
+
+    # ---------------------------------------------------------------- activity (Support Team)
+    @app.get("/activity", response_class=HTMLResponse)
+    def activity(request: Request, run: str = ""):
+        run = int(run) if run.isdigit() else None  # "All statements" sends an empty value
+        user = page_user(request)
+        if role_of(request) != "admin":
+            return RedirectResponse("/review", status_code=303)
+        with sf() as s:
+            runs = s.execute(select(Run).order_by(Run.id.desc())).scalars().all()
+            blocks = []
+            for r in runs:
+                if run and r.id != run:
+                    continue
+                rows = s.execute(select(Txn).where(Txn.run_id == r.id, Txn.cls != "SKIPPED_DEBIT").order_by(Txn.row_no)).scalars().all()
+                count = lambda f: sum(1 for t in rows if f(t))
+                blocks.append(dict(run=r, rows=rows, total=sum(float(t.credit or 0) for t in rows),
+                                   full=count(lambda t: t.cls == "FULLY_PAID"), part=count(lambda t: t.cls == "PARTIALLY_PAID"), unmatched=count(lambda t: t.cls == "UNMATCHED"),
+                                   approved=count(lambda t: t.decision == "APPROVED"), rejected=count(lambda t: t.decision == "REJECTED"),
+                                   waiting=count(lambda t: t.decision == "PENDING"), posted=count(lambda t: t.posted)))
+            mails = s.execute(select(Followup).order_by(Followup.id.desc()).limit(200)).scalars().all()
+        events = [e for e in audit_query(sf, "", "", "", 1, 200)["rows"] if e.username != user and e.category != "Login"]
+        return render(request, "activity.html", base_ctx(request, active="activity", runs=runs, chosen=run, blocks=blocks, mails=mails, events=events, labels=LABELS))
+
     def audit_filters(q, category, result, date_from, date_to, user="", team=""):
         def d(v):
             try:
@@ -735,18 +871,34 @@ def create_app(deps_factory=None, session_factory=None, checkpoint_path=None, se
         if not lock.acquire(blocking=False):
             return JSONResponse({"error": "Another decision on this run is still being processed."}, 409)
         try:
-            out = resume_run(graph(), thread, dec)
+            try:
+                out = resume_run(graph(), thread, dec)
+            except ValueError:  # the run had already finished and a payment was moved back to approval
+                with sf() as s:
+                    apply_decisions(s, run_id, dec, user=user)
+                if action in ("approve", "approve_all"):
+                    post_approved_rows(sf, holder["deps"].poster, run_id)
+                with sf() as s:
+                    r = s.get(Run, run_id)
+                    if not run_counts(s, run_id)["pending"]:
+                        r.status, r.finished_at = "DONE", datetime.now()
+                    out = {"status": r.status}
+                    s.commit()
         except Exception as e:
             audit(request, "Approval", act_name, f"{what}; failed: {type(e).__name__}", ok=False)
             return JSONResponse({"error": f"{type(e).__name__}: {str(e)[:300]}"}, 500)
         finally:
             lock.release()
         audit(request, "Approval", act_name, what)
+        reason = " ".join(str(body.get("reason") or "").split())[:400]
+        mailed = ""
+        if action in ("reject", "close") and reason:
+            mailed = await run_in_threadpool(rejection_mails, request, user, acted, reason)
         with sf() as s:
             c = run_counts(s, run_id)
             errs = s.execute(select(func.count()).select_from(Txn).where(Txn.run_id == run_id, Txn.decision == "APPROVED", Txn.posted == False, Txn.post_ref.like("ERROR%"))).scalar()  # noqa: E712
             posted = s.execute(select(func.count()).select_from(Txn).where(Txn.run_id == run_id, Txn.posted == True)).scalar()  # noqa: E712
-        msg = {"approve": "Approved", "approve_all": "Approved", "reject": "Rejected", "close": "Run closed"}[action]
+        msg = {"approve": "Approved", "approve_all": "Approved", "reject": "Rejected", "close": "Run closed"}[action] + mailed
         if action in ("approve", "approve_all"):
             msg += f". {posted} payment(s) recorded in Odoo so far."
             audit(request, "Posting", "post", f"run {run_id}: {posted} payment(s) recorded in Odoo so far, {errs} could not be posted", ok=not errs)

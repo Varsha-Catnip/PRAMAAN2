@@ -133,6 +133,7 @@ input[type=checkbox]{accent-color:var(--green);width:18px;height:18px}
 .login label{display:block;margin:14px 0 6px;color:var(--muted);font-family:var(--head);font-weight:600;text-transform:uppercase;letter-spacing:.1em;font-size:12px}
 .login input{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:13px 15px;font-family:var(--body);font-size:16px;width:100%;}
 .login input:focus{outline:none;border-color:var(--lime);box-shadow:0 0 18px rgba(164,255,26,.28)}
+.login input:-webkit-autofill,.login input:-webkit-autofill:hover,.login input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--bg) inset;transition:background-color 5000s ease-in-out 0s;}
 .login .btn{width:100%;justify-content:center;margin-top:26px;padding:14px}
 .err{margin-top:16px;padding:11px 14px;border:1px dashed var(--lime);color:var(--lime);border-radius:12px;font-size:14px}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
@@ -258,6 +259,7 @@ function ask(title,lines,okText){return new Promise(function(res){var o=$('#moda
   $('#m-ok').onclick=function(){done(true)};$('#m-cancel').onclick=function(){done(false)}})}
 function api(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},credentials:'same-origin',body:JSON.stringify(body||{})}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||('Error '+r.status));return j})})}
 function decide(action,ids,total){var runId=parseInt(document.body.dataset.run||'0',10);
+  var reason='';if(action==='reject'||action==='close'){reason=(window.prompt('Reason for rejection (it will be mailed to the customer with the invoice):')||'').trim();if(!reason)return;}
   var n=ids?ids.length:parseInt(document.body.dataset.pending||'0',10);
   var verb=action==='reject'?'Reject':action==='close'?'Close the run and reject all remaining':'Approve';
   var lines=[{t:verb+(action==='close'?'':' '+n+' payment(s)')+(total?' totalling INR '+inr(total):'')+'?'}];
@@ -265,7 +267,7 @@ function decide(action,ids,total){var runId=parseInt(document.body.dataset.run||
   if(action==='reject'||action==='close')lines.push({t:'The UTR is released, so a corrected statement can be processed again.',note:true});
   ask(verb+'?',lines,verb).then(function(ok){if(!ok)return;
     $$('.btn').forEach(function(b){b.disabled=true});
-    api('/api/decide',{run_id:runId,action:action,ids:ids||[]}).then(function(j){
+    api('/api/decide',{run_id:runId,action:action,ids:ids||[],reason:reason}).then(function(j){
       toast(j.message);setTimeout(function(){location.reload()},1200)}).catch(function(e){toast(e.message);$$('.btn').forEach(function(b){b.disabled=false})})})}
 /* payment rows */
 function selected(){return $$('.sel input:checked').map(function(c){return parseInt(c.value,10)})}
@@ -285,6 +287,9 @@ $$('[data-act]').forEach(function(b){b.addEventListener('click',function(){var a
     api('/api/followup/send',{customer_key:t.dataset.key}).then(function(j){toast(j.message);setTimeout(function(){location.reload()},900)}).catch(function(e){toast(e.message);b.disabled=false})})}
   else if(a==='send-unmatched'){ask('Send mail to customer?',[{t:'To '+(b.dataset.to||'(no email on record)')},{t:'Subject: '+b.dataset.subject,note:true}],'Send mail').then(function(ok){if(!ok)return;b.disabled=true;
     api('/api/unmatched/send',{id:parseInt(t.dataset.id,10)}).then(function(j){toast(j.message)}).catch(function(e){toast(e.message);b.disabled=false})})}
+  else if(a==='reopen'){var num='';if(b.dataset.cls==='UNMATCHED'){num=(window.prompt('Correct invoice number given by the customer:',b.dataset.inv||'')||'').trim();if(!num)return;}
+    var note=(window.prompt('Clarification received from the customer:')||'').trim();if(!note)return;b.disabled=true;
+    api('/api/reopen',{id:parseInt(t.dataset.id,10),invoice:num,note:note}).then(function(j){toast(j.message);setTimeout(function(){location.href='/review?run='+j.run+'&tab=pending'},900)}).catch(function(e){toast(e.message);b.disabled=false})}
   else if(a==='post-now'){ask('Post approved payments?',[{t:'Record the '+(b.dataset.n||'')+' approved payment(s) in Odoo?'}],'Post now').then(function(ok){if(!ok)return;b.disabled=true;
     api('/api/post-approved',{run_id:parseInt(document.body.dataset.run||'0',10)}).then(function(j){toast(j.message);setTimeout(function(){location.reload()},900)}).catch(function(e){toast(e.message);b.disabled=false})})}
 })});
@@ -311,9 +316,9 @@ BASE = r"""<!doctype html>
 </head>
 <body data-run="{{ run.id if run else '' }}" data-pending="{{ c.pending if c else 0 }}" data-pending-amount="{{ pending_amount or 0 }}">
 <header class="nav" id="nav">
- <a class="logo" href="/review"><span class="hex"><svg viewBox="0 0 24 24">{{ icon('shield') }}</svg></span><b>PRAMAAN</b></a>
- <nav class="links">{% if role=='admin' %}<a class="on" href="/audit">Audit log</a>{% else %}<a class="{{ 'on' if (active|default('review'))=='review' }}" href="/review">Payment review</a><a class="{{ 'on' if active=='overdue' }}" href="/overdue">Overdue invoices</a><a class="{{ 'on' if active=='dashboard' }}" href="/dashboard">Dashboard</a>{% endif %}</nav>
- <div class="me"><span class="av">{{ initials }}</span><span class="who3"><b>{{ user }}</b><small>{{ team }}</small></span>
+ <a class="logo" href="/review"><span class="hex"><svg viewBox="0 0 24 24">{{ icon('shield') }}</svg></span><span class="who3"><b>PRAMAAN</b><small>{{ team }}</small></span></a>
+ <nav class="links">{% if role=='admin' %}<a class="{{ 'on' if active!='activity' }}" href="/audit">Audit log</a><a class="{{ 'on' if active=='activity' }}" href="/activity">Activity</a>{% else %}<a class="{{ 'on' if (active|default('review'))=='review' }}" href="/review">Payment review</a><a class="{{ 'on' if active=='overdue' }}" href="/overdue">Overdue invoices</a><a class="{{ 'on' if active=='dashboard' }}" href="/dashboard">Dashboard</a>{% endif %}</nav>
+ <div class="me"><span class="av">{{ initials }}</span><span class="who3"><b>{{ user }}</b></span>
   <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn ghost small">Sign out</button></form></div>
 </header>
 <main class="wrap">{% block content %}{% endblock %}</main>
@@ -359,7 +364,8 @@ REVIEW = r"""{% extends "base.html" %}
   </div>
  </section>
 
- <div class="shead"><h3>Payments</h3></div>
+ <div class="shead"><h3>Payments</h3>
+  <label class="runpick">Statement <select id="run-select">{% for r in runs %}<option value="{{ r.id }}" {{ 'selected' if r.id==run.id }}>{{ r.started_at.strftime('%d %b %Y, %H:%M') }} | {{ r.file_name }} | {{ {'WAITING_APPROVAL':'Waiting for review','DONE':'Completed','FAILED':'Failed','RUNNING':'Processing'}.get(r.status, r.status) }}</option>{% endfor %}</select></label></div>
  <div class="tabbar">
   <nav class="tabs2">{% for key,label,n in tabs %}<a class="{{ 'on' if tab==key }}" href="/review?run={{ run.id }}&tab={{ key }}">{{ label }}<b>{{ n }}</b></a>{% endfor %}</nav>
  </div>
@@ -385,14 +391,14 @@ REVIEW = r"""{% extends "base.html" %}
    <span class="amt2">{{ t.credit|inr }}</span>
    <span class="badge {{ t.cls|lower }}">{{ labels[t.cls] }}</span>
    <button type="button" class="dd" data-toggle aria-expanded="false">View<svg viewBox="0 0 24 24">{{ icon('chev') }}</svg></button>
-   {% if t.cls=='UNMATCHED' %}<div class="acts2">{% if can_act %}<button class="btn small" data-act="send-unmatched" data-to="{{ t.mail.email }}" data-subject="{{ t.mail.subject }}">Send mail</button>{% endif %}<button type="button" class="btn reject small" data-preview>Preview</button></div>
+   {% if t.cls=='UNMATCHED' %}<div class="acts2">{% if can_act %}<button class="btn small" data-act="send-unmatched" data-to="{{ t.mail.email }}" data-subject="{{ t.mail.subject }}">Send mail</button>{% endif %}<button type="button" class="btn reject small" data-preview>Preview</button>{% if can_act %}<button type="button" class="btn reject small" data-act="reopen" data-cls="{{ t.cls }}" data-inv="{{ t.invoice or '' }}">Move to approval</button>{% endif %}</div>
    {% elif t.decision=='PENDING' and run.status=='WAITING_APPROVAL' and can_act %}<div class="acts2"><button class="btn small" data-act="approve-one">Approve</button><button class="btn reject small" data-act="reject-one">Reject</button></div>
    {% elif t.decision=='PENDING' and run.status=='WAITING_APPROVAL' %}<div class="state">Waiting for Finance</div>
-   {% elif t.decision=='APPROVED' %}<div class="state {{ 'err' if t.status_err }}"><b>Approved</b> by {{ t.decided_by }}<br>{{ t.status_text }}</div>
-   {% elif t.decision=='REJECTED' %}<div class="state"><b>Rejected</b> by {{ t.decided_by }}</div>
+   {% elif t.decision=='APPROVED' %}<div class="state {{ 'err' if t.status_err }}"><b>Approved</b> by {{ t.decided_by }}<br>{{ t.status_text }}{% if can_act and not t.posted %}<br><button type="button" class="btn reject small" data-act="reopen" data-cls="{{ t.cls }}" data-inv="{{ t.invoice or '' }}">Move to approval</button>{% endif %}</div>
+   {% elif t.decision=='REJECTED' %}<div class="state"><b>Rejected</b> by {{ t.decided_by }}{% if can_act %}<br><button type="button" class="btn reject small" data-act="reopen" data-cls="{{ t.cls }}" data-inv="{{ t.invoice or '' }}">Move to approval</button>{% endif %}</div>
    {% elif t.decision=='PENDING' %}<div class="state">Run is closed</div>{% endif %}
   </div>
-  {% if t.cls=='UNMATCHED' %}<div class="mail umail" hidden><div class="subj">{{ t.mail.subject }}</div><small>To: {{ t.mail.email or 'No email address on record' }}</small><pre>{{ t.mail.body }}</pre></div>{% endif %}
+  {% if t.cls=='UNMATCHED' %}<div class="mail umail" hidden><div class="subj">{{ t.mail.subject }}</div><small>To: {{ t.mail.email or 'No email address on record' }}</small><pre>{{ t.mail.body }}</pre><small>Attachments: {% if t.mail.invoices %}invoice PDF of {{ t.mail.invoices|join(", ") }}{% else %}none (no open invoice found for this payer){% endif %}</small></div>{% endif %}
   <div class="drawer"><div class="drawer-in"><div class="dpad">
    {% if t.reason_title %}<div class="ttl">{{ t.reason_title }}</div>{% endif %}
    <div class="mt">
@@ -452,7 +458,7 @@ OVERDUE = r"""{% extends "base.html" %}
     <div class="mr h ov"><span>Invoice</span><span>Due date</span><span>Aging</span><span>Balance (INR)</span></div>
     {% for i in g.invoices %}<div class="mr ov"><span class="f">{{ i.number }}</span><span>{{ i.due.strftime('%d %b %Y') if i.due else '-' }}</span><span>{{ i.days }} days</span><span>{{ i.balance|inr }}</span></div>{% endfor %}
    </div>
-   <div class="mail"><div class="subj">{{ g.draft.subject }}</div><pre>{{ g.draft.body }}</pre><small>Plain-text version. The email is sent with a formatted table as well.</small></div>
+   <div class="mail"><div class="subj">{{ g.draft.subject }}</div><pre>{{ g.draft.body }}</pre><small>Plain-text version. The email is sent with a formatted table as well.<br>Attachments: invoice PDF of {% for i in g.invoices %}{{ i.number }}{{ ", " if not loop.last }}{% endfor %}</small></div>
   </div></div></div>
  </article>
  {% endfor %}
@@ -468,26 +474,22 @@ DASHBOARD = r"""{% extends "base.html" %}
  <div class="eyebrow2"><span>Customer Payment Tracking &amp; Bank Reconciliation</span><span class="e2">Catnip Infotech &middot; Finance</span></div>
  <div class="greet"><span data-greet>{{ greeting }}</span>, {{ display_name }}</div>
  {% if d.invoice_error %}<div class="note2">{{ d.invoice_error }} The invoice numbers are left blank; everything else comes from PRAMAAN's own records.</div>{% endif %}
- {% macro bars(title, xlab, ylab, items) %}{% set top = items|map(attribute=1)|max if items else 0 %}
- <figure class="card chart bc"><h4>{{ title }}</h4><div class="yl">{{ ylab }}</div>
-  <div class="plot">{% for label, value, key in items %}<div class="bcol {{ key }}"><b>{{ value }}</b><u style="height:{{ (78 * value / top)|round(1) if top else 0 }}%"></u></div>{% endfor %}</div>
-  <div class="xs">{% for label, value, key in items %}<small>{{ label }}</small>{% endfor %}</div><div class="xl">{{ xlab }}</div></figure>{% endmacro %}
- <div class="grid2">
-  {% set it = [] %}{% for g in d.matches.segments %}{% set _ = it.append((g.label, g.count, g.css)) %}{% endfor %}
-  {{ bars('Payment match results', 'Match result', 'Number of payments', it) }}
-  {% set p = d.approvals %}
-  {{ bars('Review and posting', 'Status', 'Number of payments', [('Approved', p.approved, ''), ('Waiting', p.pending, 'd31_60'), ('Rejected', p.rejected, 'd90'), ('Posted to Odoo', p.posted, '')]) }}
+ {% macro donut(title, items, unit) %}{% set total = items|sum(attribute='value') %}
+ <div class="pc"><h4>{{ title }}</h4><div class="dn"><div class="ring" style="background:conic-gradient({% set ns = namespace(at=0) %}{% for g in items %}{% set to = ns.at + (100 * g.value / total if total else 0) %}{{ g.color }} {{ ns.at }}% {{ to }}%,{% set ns.at = to %}{% endfor %}#333 {{ ns.at }}% 100%)"><div><b>{{ total }}</b><small>{{ unit }}</small></div></div>
+  <ul>{% for g in items %}<li><i style="background:{{ g.color }}"></i>{{ g.label }}<b>{{ g.value }}</b></li>{% endfor %}</ul></div></div>{% endmacro %}
+ {% macro cols(title, items, ylab) %}{% set top = items|map(attribute='value')|max if items else 0 %}
+ <div class="pc"><h4>{{ title }}</h4><small>{{ ylab }}</small><div class="cl">{% for g in items %}<div class="col"><b>{{ g.value }}</b><u style="height:{{ (130 * g.value / top)|round|int if top else 0 }}px;background:{{ g.color }};box-shadow:0 0 14px {{ g.color }}66"></u><small>{{ g.label }}</small></div>{% endfor %}</div></div>{% endmacro %}
+ {% set k = d.board %}
+ <div class="kpis">
+  {% for label, value, tip in [('Invoices in Odoo', k.invoices, 'All customer invoices'), ('Invoices with a payment', k.with_payment, k.lines ~ ' bank payments in total.\nOne invoice can get several payments;\nunmatched payments belong to none.'), ('Overdue invoices', k.late, k.late_tip), ('Waiting for approval', d.approvals.pending, 'Approve them in Payment review')] %}
+  <div class="pc kpi"><small>{{ label }}</small><b>{{ value }}</b></div>{% endfor %}
  </div>
- <div class="grid2">
-  {% if v %}{% set it = [] %}{% for b in v.buckets if b.key!='current' %}{% set _ = it.append((b.label, b.count, b.key)) %}{% endfor %}
-  {{ bars('Overdue invoices by aging', 'Days past due date', 'Number of invoices', it) }}{% endif %}
-  <div class="card chart"><h4>Follow-ups</h4>
-   <div class="kv"><span>Email sent to customer</span><b>{{ d.followups.sent }}</b><span>Email received from customer</span><b>{{ d.followups.received }}</b>
-    <span>Failed</span><b class="{{ 'hot' if d.followups.failed }}">{{ d.followups.failed }}</b><span>Last email sent</span><b>{{ d.followups.last.strftime('%d %b %Y, %H:%M') if d.followups.last else '-' }}</b></div>
-   <div class="cta"><a class="btn ghost" href="/overdue">Open overdue invoices</a></div>
-  </div>
+ <div class="pg">{{ donut('Invoice status', k.status, 'invoices') }}
+  <div class="pc"><h4>Review and follow-ups</h4><div class="kv">
+   <span>Approved</span><b>{{ d.approvals.approved }}</b><span>Rejected</span><b>{{ d.approvals.rejected }}</b><span>Posted to Odoo</span><b>{{ d.approvals.posted }}</b>
+   <span>Email sent to customer</span><b>{{ d.followups.sent }}</b><span>Email received from customer</span><b>{{ d.followups.received }}</b><span>Failed emails</span><b>{{ d.followups.failed }}</b></div></div>
  </div>
-</section>
+ <div class="pg">{{ cols('Overdue aging', k.aging, 'Number of invoices') }}{{ cols('Payments received per month', k.monthly, 'Number of payments') }}</div>
 {% endblock %}"""
 
 AUDIT = r"""{% extends "base.html" %}
@@ -549,6 +551,7 @@ CSS += """
 .d1_30{--a:#5ED34A}.d31_60{--a:#FFC93C}.d61_90{--a:#FF8A3D}.d90{--a:#F0453A}
 .key i{display:inline-block;width:14px;height:14px;border-radius:3px;background:var(--a);margin-right:6px;vertical-align:-2px}.aglegend{gap:18px}
 .age{display:inline-flex;align-items:center;gap:10px;color:var(--a);font-weight:600;white-space:nowrap}
+.age s{display:inline-block;width:100px;height:9px;border-radius:9px;background:#333;text-decoration:none}.age u{display:block;height:100%;border-radius:9px;background:var(--a)}
 .bcol u{background:var(--a,#5ED34A)}.bcol.p{--a:#FFC93C}.bcol.u{--a:#F0453A}
 """
 
@@ -570,3 +573,45 @@ CSS += """
 """
 
 CSS += ".tbl th,.tbl td{padding-left:7px;padding-right:7px}.tbl{font-size:14px}.tbl th{font-size:12px;letter-spacing:0;white-space:normal}"
+
+CSS += """
+.kpis,.pg{display:grid;gap:16px;margin-top:16px}.kpis{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.pg{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
+.pc{position:relative;padding:22px;border:1px solid #31522c;border-radius:18px;background:linear-gradient(160deg,#252b23,#1e1e1e 60%);transition:box-shadow .2s,border-color .2s}
+.pc:hover{border-color:#5ED34A;box-shadow:0 0 24px #5ED34A33}.pc h4{margin:0 0 16px;font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:#fff}.pc small{color:var(--muted)}
+.kpi b{display:block;font-size:42px;color:#5ED34A;text-shadow:0 0 18px #5ED34A66}
+.dn{display:flex;gap:28px;align-items:center;flex-wrap:wrap}.ring{width:170px;height:170px;border-radius:50%;display:grid;place-items:center;filter:drop-shadow(0 0 10px #5ED34A33)}
+.ring>div{width:118px;height:118px;border-radius:50%;background:#202020;display:flex;flex-direction:column;align-items:center;justify-content:center}.ring b{font-size:32px}
+.dn ul{list-style:none;margin:0;padding:0;flex:1;min-width:180px}.dn li{position:relative;display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px}.dn li b{margin-left:auto}.dn li i{width:12px;height:12px;border-radius:3px}
+.cl{display:flex;gap:14px;align-items:flex-end;height:190px;border-bottom:1px solid #555}.col{position:relative;flex:1;display:flex;flex-direction:column;align-items:center}.col u{display:block;width:60%;max-width:46px;border-radius:8px 8px 0 0}
+.hb{position:relative;display:grid;grid-template-columns:1.4fr 1.2fr auto;gap:12px;align-items:center;padding:9px 8px;border-radius:10px}.hb s{height:10px;border-radius:9px;background:#333}.hb u{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#2f8f25,#5ED34A);box-shadow:0 0 12px #5ED34A88}
+.dn li:hover,.hb:hover,.col:hover{background:#5ED34A14}
+"""
+
+TEMPLATES["activity.html"] = """{% extends "base.html" %}
+{% block title %}PRAMAAN - Activity{% endblock %}
+{% block content %}
+<section><div class="atitle">Activity</div><p class="asub">Statements received, what Finance did with each payment and every mail sent</p>
+ <form class="afilter card" method="get" action="/activity"><select name="run" aria-label="Statement" onchange="this.form.submit()"><option value="">All statements</option>{% for r in runs %}<option value="{{ r.id }}" {{ 'selected' if r.id==chosen }}>{{ r.started_at.strftime('%d %b %Y, %H:%M') }} | {{ r.file_name }}</option>{% endfor %}</select><button class="btn small">Show</button></form>
+ {% for b in blocks %}
+ <div class="card tblwrap"><h4>{{ b.run.file_name }} &middot; received {{ b.run.started_at.strftime('%d %b %Y, %H:%M') }}</h4>
+  <p>{{ b.rows|length }} payments, INR {{ b.total|inr }} &middot; {{ b.full }} fully paid, {{ b.part }} partly paid, {{ b.unmatched }} unmatched &middot; {{ b.approved }} approved, {{ b.rejected }} rejected, {{ b.waiting }} waiting, {{ b.posted }} posted to Odoo</p>
+  <table class="tbl"><thead><tr><th>Invoice</th><th>Narration</th><th class="r">Amount</th><th>Result</th><th>Finance action</th></tr></thead><tbody>
+  {% for t in b.rows %}<tr><td>{{ t.invoice or '-' }}</td><td class="wrapc">{{ t.description }}<br><small>{{ t.utr }}</small></td><td class="r">{{ t.credit|inr }}</td><td>{{ labels[t.cls] }}</td>
+   <td>{% if t.decision in ('APPROVED','REJECTED') %}{{ t.decision|capitalize }} by {{ t.decided_by }}<br><small>{{ t.decided_at.strftime('%d %b, %H:%M') if t.decided_at }}{{ ' | posted ' ~ (t.post_ref or '') if t.posted }}</small>{% elif t.decision=='PENDING' %}Waiting for review{% else %}-{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+ {% else %}<div class="card empty">No statement has been received yet.</div>{% endfor %}
+ <div class="card tblwrap"><h4>Mails sent</h4><table class="tbl"><thead><tr><th>When / by</th><th>Customer</th><th>Subject and invoices</th><th>Status</th></tr></thead><tbody>
+  {% for m in mails %}<tr><td>{{ m.created_at.strftime('%d %b, %H:%M') }}<br><small>{{ m.sent_by }}</small></td><td class="wrapc">{{ m.customer }}<br><small>{{ m.sent_to }}</small></td><td class="wrapc">{{ m.subject }}<br><small>{{ m.invoices }}</small></td><td>{{ {'SENT':'Sent','DRY':'Dry run, not sent','FAILED':'Failed'}.get(m.status, m.status) }}</td></tr>{% else %}<tr><td colspan="4">No mails yet.</td></tr>{% endfor %}
+ </tbody></table></div>
+ <div class="card tblwrap"><h4>Other actions</h4><table class="tbl"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>
+  {% for e in events %}<tr><td>{{ e.ts.strftime('%d %b, %H:%M') }}</td><td>{{ e.username }}</td><td>{{ e.action }}</td><td class="wrapc">{{ e.detail }}</td></tr>{% endfor %}
+ </tbody></table></div>
+</section>
+{% endblock %}"""
+
+CSS += """
+.runpick{display:flex;gap:8px;align-items:center;color:var(--muted)}.runpick select{max-width:min(560px,80vw);padding:9px 12px;border-radius:10px;background:#202020;color:#fff;border:1px solid #31522c}
+.tbl td.wrapc{white-space:normal;max-width:360px;overflow-wrap:anywhere}.tblwrap{padding:14px}
+"""
+
+CSS += ".cr .acts2{flex-wrap:wrap}.cr .state .btn{margin-top:6px}"

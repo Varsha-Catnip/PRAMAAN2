@@ -1,26 +1,32 @@
 # PRAMAAN: Customer Payment Tracking and Bank Reconciliation (Catnip Infotech)
 
-A finance product built on Odoo 19 Community, AWS Bedrock, LangChain, LangGraph, CrewAI and Robot Framework,
-with a web app where the Finance team reviews and approves.
+Bank statements arrive by email, are checked against Odoo invoices, reviewed by Finance and posted to Odoo after approval.
 
-## Set up (once)
-1. Docker Desktop running, Odoo 19 Community up at http://localhost:8069 with a database called `pramaan`.
-2. In this folder (PowerShell):
-       python -m venv .venv
-       .venv\Scripts\Activate.ps1
-       python -m pip install --upgrade pip
-       pip install -r requirements.txt
-       copy .env.example .env
-3. Open `.env` and fill in the Odoo API key and the AWS keys.
-4. Check:  python -c "import fastapi, crewai, langgraph, langchain_aws; print('all libraries OK')"
+## Start (PowerShell, in this folder)
+Docker Desktop and Odoo must be running.
 
-## Where things are
-- docs/PROJECT_BRIEF.md  : everything we decided
-- docs/PROGRESS.md       : the checklist, tick items as we finish them
-- app/     web app (Finance Review page, Dashboard, login)
-- engine/  validation engine and the LangGraph workflow
-- agents/  CrewAI and LangChain agents (Bedrock)
-- erp/     Odoo connection
-- robot/   Robot Framework robot
-- data/    invoice images, invoice PDFs, bank statements
-- tests/   tests
+    docker start pramaan-db
+    .venv\Scripts\Activate.ps1
+    python manage.py run
+
+Open http://127.0.0.1:8000
+
+## Automation (once)
+    powershell -ExecutionPolicy Bypass -File .\setup_schedule.ps1
+Checks the mailbox every 5 minutes. Log: logs\daily.log
+
+## Commands
+    python manage.py                 lists all commands
+    python manage.py user NAME --role finance|admin
+    python manage.py users           change usernames and passwords
+    python manage.py why-mail        why a statement mail was not picked up
+    python manage.py sample          add sample invoices and a statement
+    python manage.py fresh-start     DELETES all data, then creates sample data
+    python manage.py invoice-pdfs    redo invoice PDFs in Odoo
+
+## Folders
+- src/    application code
+- robot/  Robot Framework suite
+- data/   mail state, processed statements, session key (never commit)
+- docs/   project brief and progress
+- tests/  test cases: `python tests/run_tests.py` writes the evidence sheet to tests/evidence/

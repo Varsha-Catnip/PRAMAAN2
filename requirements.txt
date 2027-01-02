@@ -23,6 +23,8 @@ langchain
 langchain-aws==1.7.0      # newest version that accepts the boto3 that crewai[bedrock] needs
 langgraph
 langgraph-checkpoint-sqlite
+langgraph-checkpoint-postgres
+psycopg[binary]
 crewai[bedrock]==1.15.47  # the version already proven with Bedrock on your laptop
 
 # RPA

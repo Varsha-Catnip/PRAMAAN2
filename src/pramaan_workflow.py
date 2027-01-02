@@ -258,6 +258,18 @@ def build_graph(deps: Deps, checkpointer):
 
 # ---------------------------------------------------------------- how the outside world starts and resumes a run
 def checkpointer(path=None):
+    """Workflow pause points. Stored in the same PostgreSQL database as everything else; a file path is used only by tests."""
+    url = os.getenv("PRAMAAN_DB_URL", "")
+    if not path and url.startswith("postgresql"):
+        import psycopg
+        from psycopg.rows import dict_row
+        from langgraph.checkpoint.postgres import PostgresSaver
+        conn = psycopg.connect(url.replace("+psycopg", "", 1), autocommit=True, prepare_threshold=0, row_factory=dict_row)
+        saver = PostgresSaver(conn)
+        saver.setup()
+        return saver
+    if not path and not os.getenv("PRAMAAN_CHECKPOINT_DB"):
+        raise RuntimeError("Set PRAMAAN_DB_URL to your PostgreSQL database in .env")
     path = path or os.getenv("PRAMAAN_CHECKPOINT_DB") or os.path.join(ROOT, "data", "checkpoints.db")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     return SqliteSaver(sqlite3.connect(path, check_same_thread=False))
@@ -281,7 +293,7 @@ def resume_run(graph, thread_id, decisions):
     cfg = {"configurable": {"thread_id": thread_id}}
     st = graph.get_state(cfg)
     if not st.next:  # unknown thread id, or the run already finished
-        raise ValueError(f"No paused run with thread id '{thread_id}'. Use 'python src/phase4_run_workflow.py runs' to see the ids "
+        raise ValueError(f"No paused run with thread id '{thread_id}'. "
                          "(the thread id looks like run-1a2b3c4d5e6f); a finished run cannot be resumed.")
     res = graph.invoke(Command(resume=decisions), cfg)
     return {"thread_id": thread_id, **_outcome(res)}

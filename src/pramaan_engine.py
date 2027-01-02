@@ -27,7 +27,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 
 UTR_RE = re.compile(r"^([A-Z]{4}\d{12}|\d{12})$")  # NEFT/RTGS: 4 letters + 12 digits, IMPS/UPI: 12 digits
-REF_RE = re.compile(r"INV[\s/\-_]*(\d{4})[\s/\-_]*(\d{3,8})", re.I)  # INV/2026/00010, INV-2026-00010, INV 2026 00010, INV202600010
+REF_RE = re.compile(r"INV[\s/\-_]*(\d{2}-\d{2}|\d{4})[\s/\-_]*(\d{3,8})", re.I)  # INV/2026/00010, INV-2026-00010, INV 2026 00010, INV202600010
 NAME_STOP = {"PVT", "LTD", "PRIVATE", "LIMITED", "LLP", "LLC", "CO", "COMPANY", "AND", "THE", "OF"}
 
 CHECK_NAMES = {"V1": "UTR", "V2": "Reference", "V3": "Invoice status", "V4": "Customer", "V5": "Amount",
@@ -146,7 +146,7 @@ class OdooBook:
 
 # ------------------------------------------------------------------ text helpers
 def find_invoice_numbers(text):
-    """All invoice numbers in a narration, in canonical form INV/YYYY/NNNNN, no duplicates."""
+    """All invoice numbers in a narration, as Odoo writes them (INV/26-27/0001 or INV/2026/00001), no duplicates."""
     out = []
     for y, s in REF_RE.findall(text or ""):
         n = f"INV/{y}/{s}"

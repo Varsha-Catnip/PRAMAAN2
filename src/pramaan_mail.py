@@ -61,7 +61,7 @@ def _close(server):
         pass
 
 
-def send_mail(to, subject, body, html=None, settings=None, smtp_factory=None):
+def send_mail(to, subject, body, html=None, settings=None, smtp_factory=None, attachments=None):
     """Returns {status: SENT | DRY | FAILED, sent_to, detail}. Never raises, never includes the password."""
     st = settings or MailSettings()
     for label, v in (("recipient", to), ("subject", subject)):
@@ -85,6 +85,8 @@ def send_mail(to, subject, body, html=None, settings=None, smtp_factory=None):
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
+    for name, data in attachments or []:
+        msg.add_attachment(data, maintype="application", subtype="pdf", filename=name)
     connect = (lambda host, port, use_ssl: smtp_factory(host, port)) if smtp_factory else _connect
     server, tried, last, stage = None, [], None, "connect"
     for port, use_ssl in _attempts(st.port):  # step 1: reach Gmail and log in; if the connection is cut, the other Gmail port is tried
@@ -107,10 +109,10 @@ def send_mail(to, subject, body, html=None, settings=None, smtp_factory=None):
         if stage == "login":
             return dict(status="FAILED", sent_to=actual, detail=f"Gmail was reached but closed the connection while logging in ({type(last).__name__}: {why}). "
                         "Most likely causes: the antivirus 'email scanning' (it sits between this computer and Gmail), or the app password is wrong or was revoked. "
-                        "Create a new app password and run: python src\\phase6_check_mail.py")
+                        "Create a new app password and check GMAIL_USER and GMAIL_APP_PASSWORD in .env")
         return dict(status="FAILED", sent_to=actual, detail=f"Could not connect to Gmail on port {' or '.join(map(str, tried))} ({type(last).__name__}: {why}). "
                     "Your network, firewall or antivirus is probably blocking mail. Try another network (for example a phone hotspot), switch off the antivirus 'email scanning' option, "
-                    "or run: python src\\phase6_check_mail.py")
+                    "or check GMAIL_USER and GMAIL_APP_PASSWORD in .env")
     try:  # step 2: send. A failure here is never retried, so a customer cannot get the same mail twice.
         server.send_message(msg)
         return dict(status="SENT", sent_to=actual, detail="Sent through Gmail SMTP.")

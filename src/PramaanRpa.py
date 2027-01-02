@@ -38,7 +38,9 @@ def _flag(v):
 class PramaanRpa:
     ROBOT_LIBRARY_SCOPE = "SUITE"
 
-    def __init__(self, inbox=None, archive=None, evidence_root=None, odoo_factory=None, run_starter=None, session_factory=None, settle_seconds=1.0):
+    def __init__(self, inbox=None, archive=None, evidence_root=None, odoo_factory=None, run_starter=None, session_factory=None, settle_seconds=1.0, downloads=None):
+        # downloaded mail attachments wait here; not used when a test supplies its own inbox
+        self.downloads = os.path.abspath(downloads) if downloads else (None if inbox else os.path.join(ROOT, "downloads"))
         self.inbox = os.path.abspath(inbox or os.path.join(ROOT, "data", "inbox"))
         self.archive = os.path.abspath(archive or os.path.join(ROOT, "data", "archive"))
         self.evidence_root = os.path.abspath(evidence_root or os.path.join(ROOT, "robot", "evidence"))
@@ -82,18 +84,21 @@ class PramaanRpa:
     # ------------------------------------------------------------------ 0. the mailbox
     def fetch_statements_from_email(self):
         from pramaan_inbox import fetch_statements
-        return fetch_statements(self.inbox)
+        return fetch_statements(self.downloads)
 
     # ------------------------------------------------------------------ 1. the inbox
     def list_inbox_statements(self):
         """Statements waiting in the inbox, oldest first. Skips Excel lock files (~$...), hidden files, other file types and files still being copied."""
         os.makedirs(self.inbox, exist_ok=True)
+        folders = [self.inbox]
+        if self.downloads and os.path.isdir(self.downloads):  # includes files left over from a day that failed
+            folders += [e.path for e in os.scandir(self.downloads) if e.is_dir()]
         found = []
-        for name in os.listdir(self.inbox):
-            p = os.path.join(self.inbox, name)
-            if not os.path.isfile(p) or name.startswith(("~$", ".")) or not name.lower().endswith(STATEMENT_TYPES):
-                continue
-            found.append(p)
+        for folder in folders:
+            for name in os.listdir(folder):
+                p = os.path.join(folder, name)
+                if os.path.isfile(p) and not name.startswith(("~$", ".")) and name.lower().endswith(STATEMENT_TYPES):
+                    found.append(p)
         stable = [p for p in found if self._is_stable(p)]
         return sorted(stable, key=lambda p: (os.path.getmtime(p), p))
 
@@ -245,7 +250,7 @@ class PramaanRpa:
         self._password = secrets.token_urlsafe(18)
         create_user(self._sessions(), ROBOT_USER, self._password, "finance", actor="robot")  # the robot has its own user; the password lives in memory only
         log = open(os.path.join(self.evidence or self.evidence_root, "web_app.log"), "ab") if (self.evidence and os.path.isdir(self.evidence)) else subprocess.DEVNULL
-        self._proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "src", "phase5_run_app.py"), "--port", str(port)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+        self._proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "manage.py"), "run", "--port", str(port)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         self._port = port
         url = f"http://127.0.0.1:{port}"
         for _ in range(120):
